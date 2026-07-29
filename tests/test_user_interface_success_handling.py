@@ -1,0 +1,84 @@
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+import os
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "txt2sql" / "adventure-works-postgres"))
+
+import user_interface
+
+
+class UserInterfaceSuccessHandlingTests(unittest.TestCase):
+    def test_get_gateway_timeout_uses_defaults(self):
+        with patch.dict(os.environ, {}, clear=True):
+            timeout = user_interface.get_gateway_timeout()
+
+        self.assertEqual(timeout, (10.0, 180.0))
+
+    def test_get_gateway_timeout_uses_environment_values(self):
+        with patch.dict(
+            os.environ,
+            {"GATEWAY_CONNECT_TIMEOUT": "5", "GATEWAY_READ_TIMEOUT": "240"},
+            clear=True,
+        ):
+            timeout = user_interface.get_gateway_timeout()
+
+        self.assertEqual(timeout, (5.0, 240.0))
+
+    def test_resolve_gateway_url_prefers_an_endpoint_that_accepts_queries(self):
+        good_response = Mock()
+        good_response.status_code = 200
+        good_response.json.return_value = {
+            "query_id": "abc",
+            "session_id": "def",
+            "route": "ANALYTICS",
+            "payload": {"generated_sql": "SELECT 1"},
+        }
+        bad_response = Mock()
+        bad_response.status_code = 422
+        bad_response.json.return_value = {"detail": "blocked"}
+
+        with patch(
+            "user_interface.requests.post",
+            side_effect=[bad_response, good_response],
+        ):
+            resolved = user_interface.resolve_gateway_url(
+                "http://127.0.0.1:8000/api/v1/query"
+            )
+
+        self.assertEqual(resolved, "http://127.0.0.1:8000/api/v1/query")
+
+    def test_analytics_payload_without_error_is_treated_as_success(self):
+        payload_data = {
+            "generated_sql": "SELECT 1",
+            "execution_results": [{"id": 1}],
+            "total_records": 1,
+        }
+
+        with patch.object(user_interface.st, "markdown") as markdown_mock, patch.object(
+            user_interface.st, "code"
+        ) as code_mock, patch.object(user_interface.st, "dataframe") as dataframe_mock:
+            ui_state = {
+                "role": "assistant",
+                "content": "",
+                "sql": "SELECT 1",
+                "data": [{"id": 1}],
+            }
+            with patch.object(user_interface.st, "chat_message") as chat_message_mock:
+                chat_message_mock.return_value.__enter__.return_value = None
+                chat_message_mock.return_value.__exit__.return_value = None
+
+                result = user_interface.render_analytics_result(payload_data)
+
+        self.assertEqual(result["content"], "Data successfully compiled and loaded below.")
+        self.assertEqual(result["sql"], "SELECT 1")
+        self.assertEqual(result["data"], [{"id": 1}])
+        self.assertTrue(markdown_mock.called)
+        self.assertTrue(code_mock.called)
+        self.assertTrue(dataframe_mock.called)
+
+
+if __name__ == "__main__":
+    unittest.main()

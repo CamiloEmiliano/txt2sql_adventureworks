@@ -1,0 +1,31 @@
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: adventureworks-gateway
+    command: python src/api_gateway.py
+    env_file:
+      - .env
+    environment:
+      PYTHONPATH: /app/src
+      GATEWAY_PORT: "8000"
+      OLLAMA_HOST: http://127.0.0.1:11434
+    network_mode: host
+    restart: unless-stopped
+
+  ui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: adventureworks-ui
+    command: streamlit run src/user_interface.py --server.port 8501 --server.address 127.0.0.1
+    env_file:
+      - .env
+    environment:
+      PYTHONPATH: /app/src
+      GATEWAY_URL: http://127.0.0.1:8000/api/v1/query
+    network_mode: host
+    restart: unless-stopped
+    depends_on:
+      - gateway

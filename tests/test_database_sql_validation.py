@@ -1,0 +1,30 @@
+import sys
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "txt2sql" / "adventure-works-postgres"))
+
+from database import validate_sql_query
+
+
+class DatabaseSqlValidationTests(unittest.TestCase):
+    def test_allows_read_only_select_statement(self):
+        query = "SELECT name FROM humanresources.department LIMIT 5"
+        self.assertEqual(validate_sql_query(query), query)
+
+    def test_allows_single_statement_with_trailing_semicolon(self):
+        query = "SELECT name FROM humanresources.department LIMIT 5;"
+        self.assertEqual(validate_sql_query(query), "SELECT name FROM humanresources.department LIMIT 5")
+
+    def test_rejects_dml_statements(self):
+        with self.assertRaises(ValueError):
+            validate_sql_query("UPDATE sales.salesorderheader SET status = 3")
+
+    def test_rejects_multiple_statements(self):
+        with self.assertRaises(ValueError):
+            validate_sql_query("SELECT 1; DROP TABLE sales.salesorderheader")
+
+
+if __name__ == "__main__":
+    unittest.main()
